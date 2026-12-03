@@ -829,6 +829,8 @@ function aplicarModoRango() {
 
 // Tiendas cerradas: se ocultan solas cuando todo el periodo filtrado es desde su mes de cierre
 const TIENDAS_CERRADAS = { 'City Plaza': '2026-10' };
+// Cerradas que el usuario marcó a mano en el filtro: se muestran en cualquier periodo
+const cerradasActivadas = new Set();
 
 function cerradaEnPeriodo(suc) {
   const cierre = TIENDAS_CERRADAS[suc];
@@ -894,6 +896,7 @@ function updateSucLabel() {
 
 function onSucAll(cb) {
   selSuc.clear();
+  cerradasActivadas.clear();
   document.querySelectorAll('.ms-suc-cb').forEach(c => c.checked = true);
   updateSucLabel();
   renderActive();
@@ -904,6 +907,7 @@ function limpiarSeleccion() {
   ALL_SUC.forEach(s => selSuc.add(s));
   // Dejar solo "ninguna" marcada → desmarcar todo para que el usuario elija una
   selSuc.clear();
+  cerradasActivadas.clear();
   document.querySelectorAll('.ms-suc-cb').forEach(c => c.checked = false);
   document.getElementById('ms-all').checked = false;
   document.getElementById('ms-all').indeterminate = false;
@@ -912,6 +916,11 @@ function limpiarSeleccion() {
 }
 
 function onSucCb(cb) {
+  if (TIENDAS_CERRADAS[cb.value]) {
+    if (cb.checked) cerradasActivadas.add(cb.value); else cerradasActivadas.delete(cb.value);
+    // En modo "todas" la cerrada solo estaba excluida por el periodo: marcarla la suma a todas
+    if (cb.checked && selSuc.size === 0) { updateSucLabel(); renderActive(); return; }
+  }
   if (cb.checked) {
     selSuc.add(cb.value);
     if (selSuc.size === ALL_SUC.length) selSuc.clear(); // todas = resetear
@@ -1061,7 +1070,7 @@ function populateFilters() {
   document.getElementById('ms-suc-items').innerHTML = ALL_SUC.map(s =>
     `<label class="ms-item">
       <input type="checkbox" class="ms-suc-cb" value="${s}" checked onchange="onSucCb(this)">
-      ${s}
+      ${s}${TIENDAS_CERRADAS[s] ? ' <span style="opacity:.6;font-size:.85em">(cerrada)</span>' : ''}
     </label>`
   ).join('');
 
@@ -2331,12 +2340,15 @@ function renderActive() {
   // Excluir tiendas cerradas del periodo sin modificar la selección del usuario.
   // Comparativo es histórico multi-año, ahí se mantienen.
   const selSucUsuario = selSuc;
-  const ocultas = activeTab === 'comparativo' ? [] : ALL_SUC.filter(cerradaEnPeriodo);
+  const ocultas = activeTab === 'comparativo' ? [] :
+    ALL_SUC.filter(s => cerradaEnPeriodo(s) && !cerradasActivadas.has(s));
   const base = selSuc.size ? [...selSuc] : ALL_SUC;
   const efectivo = base.filter(s => !ocultas.includes(s));
   const aplicar = ocultas.length > 0 && efectivo.length > 0;
+  // La tienda cerrada sigue en la lista (para poder activarla); si está excluida se ve desmarcada
   document.querySelectorAll('.ms-suc-cb').forEach(cb => {
-    cb.closest('label').style.display = aplicar && ocultas.includes(cb.value) ? 'none' : '';
+    if (TIENDAS_CERRADAS[cb.value])
+      cb.checked = (selSuc.size === 0 || selSuc.has(cb.value)) && !(aplicar && ocultas.includes(cb.value));
   });
   if (aplicar) selSuc = new Set(efectivo);
   try {
